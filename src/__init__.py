@@ -1,0 +1,2 @@
+# Lighter Liquidation Bot Package
+

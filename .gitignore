@@ -1,0 +1,101 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs
+logs/
+*.log
+
+# Data files
+*.json
+*.csv
+*.db
+*.sqlite
+
+# Claude Code
+.claude/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Railway
+.railway/
+railway.toml
+
+# Sensitive files and deployment guides
+RAILWAY_DEPLOYMENT.md
+secrets.json
+config.json
+credentials.json
+api_keys.json
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Market data files
+all_markets.json
+real_markets.json
+market_data.json
+trades_data.json
+liquidation_data.json
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+#analytics
+lighter_analytics_platform/
+depositors_analysis/
+
+# Test scripts
+test_backend.py
+test_websocket_only.py
+test_lighter_sdk.py

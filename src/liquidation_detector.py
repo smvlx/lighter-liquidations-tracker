@@ -107,13 +107,13 @@ class LiquidationDetector:
         try:
             async with websockets.connect(
                 self.config.LIGHTER_WEBSOCKET_URL,
-                ping_interval=20,  # Increased from 15 to 20 seconds
-                ping_timeout=15,   # Increased from 10 to 15 seconds
-                close_timeout=10,  # Increased from 5 to 10 seconds
-                open_timeout=20,   # Increased from 15 to 20 seconds
+                ping_interval=60,
+                ping_timeout=30,
+                close_timeout=10,
+                open_timeout=20,
                 max_size=2**20,
                 compression=None,
-                max_queue=64,      # Increased from 32 to 64
+                max_queue=64,
             ) as ws:
                 self.websocket = ws
                 logger.info("✅ WebSocket connected successfully")
@@ -226,29 +226,63 @@ class LiquidationDetector:
             raise
     
     async def _subscribe_to_markets(self, ws):
-        """Subscribe to trade channels for all markets."""
+        """Subscribe to trade channels for all markets.
+
+        Sends subscriptions in small batches and drains incoming ACKs between batches
+        so we never exceed Lighter's 50-inflight-message limit and the whole burst
+        finishes well before the first keepalive ping fires.
+        """
         market_ids = sorted(self.market_names.keys())
         logger.info(f"📡 Subscribing to {len(market_ids)} markets...")
-        
+
+        batch_size = 25  # well under Lighter's 50-inflight cap
         for i, market_id in enumerate(market_ids):
             try:
                 await ws.send(json.dumps({"type": "subscribe", "channel": f"trade/{market_id}"}))
                 self.subscribed_markets.add(market_id)
-                logger.info(f"📡 Subscribed to trade/{market_id} ({i+1}/{len(market_ids)})")
-                
-                # Longer delay to be gentle with the server
-                await asyncio.sleep(0.1)
-                
-                # Add a longer pause every 10 subscriptions
-                if (i + 1) % 10 == 0:
-                    logger.info(f"⏸️ Pausing after {i+1} subscriptions...")
-                    await asyncio.sleep(1.0)
-                    
+
+                if (i + 1) % batch_size == 0 or (i + 1) == len(market_ids):
+                    logger.info(f"📡 Sent {i+1}/{len(market_ids)} subscriptions, draining ACKs...")
+                    await self._drain_subscription_acks(ws, expected=batch_size)
+                else:
+                    await asyncio.sleep(0.02)
             except Exception as e:
                 logger.error(f"❌ Failed to subscribe to market {market_id}: {e}")
                 raise
 
-        logger.info("✅ All market subscriptions sent")
+        logger.info(f"✅ All {len(market_ids)} market subscriptions sent")
+
+    async def _drain_subscription_acks(self, ws, expected: int, timeout: float = 5.0):
+        """Read pending messages so subscription ACKs don't pile up in the recv buffer.
+
+        Returns after `expected` ACKs are seen or after `timeout` seconds of silence.
+        Any non-ACK messages (trades, pings) are processed normally so we don't drop them.
+        """
+        seen = 0
+        deadline = time.time() + timeout
+        while seen < expected and time.time() < deadline:
+            try:
+                remaining = max(0.1, deadline - time.time())
+                message = await asyncio.wait_for(ws.recv(), timeout=remaining)
+            except asyncio.TimeoutError:
+                return
+
+            self.last_message_time = time.time()
+            if isinstance(message, str):
+                try:
+                    data = json.loads(message)
+                except Exception:
+                    data = None
+                if isinstance(data, dict):
+                    msg_type = data.get("type")
+                    if msg_type == "subscribed/trade":
+                        seen += 1
+                        continue
+                    if msg_type == "ping":
+                        await ws.send('{"type":"pong"}')
+                        continue
+            # Anything else (trade update, etc.) — process it
+            await self._process_message(message)
     
     async def _subscribe_to_market_ids(self, market_ids: List[int]):
         """Subscribe to specific market IDs (for new markets discovered during sync)."""
